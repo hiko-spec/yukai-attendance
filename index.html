@@ -73,7 +73,8 @@
   <button id="retry" class="wide secondary" hidden>重試同一筆打卡</button>
   <div id="correctionButtons" class="grid" hidden style="margin-top:14px">
     <button id="correctionToggle" class="secondary">補打卡申請</button>
-    <button id="myCorrections" class="secondary">我的申請</button>
+    <button id="overtimeToggle" class="secondary">加班申請</button>
+    <button id="myRequests" class="secondary" style="grid-column:1/-1">我的申請</button>
   </div>
   <section id="correctionPanel" hidden>
     <hr><h2>補打卡申請</h2>
@@ -90,14 +91,13 @@
   </section>
   <p id="correctionMessage" class="message" role="status"></p>
   <button id="retryMutation" class="wide secondary" hidden>重試同一筆申請或審核</button>
-  <section id="myCorrectionPanel" hidden>
-    <hr><h2>我的補打卡申請</h2>
-    <div id="myCorrectionList"></div>
+  <section id="myRequestPanel" hidden>
+    <hr><h2>我的申請</h2>
+    <label for="requestFilter">申請類型</label>
+    <select id="requestFilter"><option value="all">全部</option><option value="correction">補打卡</option><option value="overtime">加班</option></select>
+    <p id="requestMessage" class="message" role="status"></p>
+    <div id="myRequestList"></div>
   </section>
-  <div id="overtimeButtons" class="grid" hidden style="margin-top:14px">
-    <button id="overtimeToggle" class="secondary">加班申請</button>
-    <button id="myOvertimes" class="secondary">我的加班申請</button>
-  </div>
   <section id="overtimePanel" hidden>
     <hr><h2>加班申請</h2>
     <p class="muted">以台灣時間填寫，可事前申請或事後補申請。一份申請可填1～8段，整份時段須在24小時內。分段間的空檔不計入時數；每段休息分鐘只填該段內的休息時間。</p>
@@ -112,7 +112,6 @@
     <button id="submitOvertime" class="wide">送出加班申請</button>
   </section>
   <p id="overtimeMessage" class="message" role="status"></p>
-  <section id="myOvertimePanel" hidden><hr><h2>我的加班申請</h2><div id="myOvertimeList"></div></section>
 
 <button id="adminToggle" class="wide secondary" hidden>管理後台</button>
 
@@ -167,7 +166,7 @@
     打卡地點：忠孝東路五段477之5號<br>
     允許範圍：店舖周圍100公尺<br>
     只在打卡時取得位置，不持續追蹤。<br>
-    版本：排班與薪資試算 1.6.1
+    版本：排班與薪資試算 1.6.2
   </p>
 <section id="wfPanel" hidden>
 <hr><h2>班表與薪資</h2>
@@ -224,8 +223,8 @@ function refreshButtons() {
     b.disabled = busy || !!pending || !!pendingMutation;
   });
   $('adminToggle').disabled = busy || !!pending || !!pendingMutation;
-  ['correctionToggle', 'myCorrections', 'submitCorrection',
-    'overtimeToggle', 'myOvertimes', 'submitOvertime', 'addOvertimeRow'].forEach(id => {
+  ['correctionToggle', 'myRequests', 'submitCorrection',
+    'overtimeToggle', 'submitOvertime', 'addOvertimeRow'].forEach(id => {
     $(id).disabled = busy || !!pending || !!pendingMutation;
   });
   document.querySelectorAll('input, select, textarea').forEach(field => {
@@ -316,8 +315,9 @@ async function checkAccount() {
     $('check').hidden = !!result.enabled;
     $('adminToggle').hidden = !(result.enabled && result.isAdmin);
 
-    $('correctionButtons').hidden = !(result.enabled && result.correctionEnabled);
-    $('overtimeButtons').hidden = !(result.enabled && result.overtimeEnabled);
+    $('correctionButtons').hidden = !(result.enabled && (result.correctionEnabled || result.overtimeEnabled));
+    $('correctionToggle').hidden = !result.correctionEnabled;
+    $('overtimeToggle').hidden = !result.overtimeEnabled;
     if (result.today) $('queryDate').value = result.today;
   } catch (error) {
     account = null;
@@ -639,8 +639,7 @@ function clearCorrections() {
   clearOvertimes();
   $('correctionButtons').hidden = true;
   $('correctionPanel').hidden = true;
-  $('myCorrectionPanel').hidden = true;
-  $('myCorrectionList').replaceChildren();
+  clearMyRequests();
   $('correctionMessage').textContent = '';
   $('correctionTime').value = '';
   $('correctionReason').value = '';
@@ -659,16 +658,7 @@ function correctionCard(parent, r) {
   return box;
 }
 
-async function showMyCorrections() {
-  const result = await api({ action: 'myCorrections' });
-  if (!result.ok) throw new Error(result.message);
-  if (!Array.isArray(result.corrections)) throw new Error('申請資料格式不正確。');
-  $('myCorrectionPanel').hidden = false;
-  $('myCorrectionList').replaceChildren();
-  if (!result.corrections.length) addText($('myCorrectionList'), 'p', '目前沒有補打卡申請。');
-  result.corrections.forEach(r => correctionCard($('myCorrectionList'), r));
-  if (result.truncated) addText($('myCorrectionList'), 'p', '僅顯示最近200筆；較舊紀錄仍保留於試算表。', 'muted');
-}
+async function showMyCorrections() { await showMyRequests(); }
 
 async function correctionTask(task) {
   if (busy || pending || pendingMutation || !account?.enabled) return;
@@ -799,7 +789,7 @@ $('correctionToggle').addEventListener('click', () => {
   if (busy || pending || pendingMutation || !account?.enabled) return;
   $('correctionPanel').hidden = !$('correctionPanel').hidden;
 });
-$('myCorrections').addEventListener('click', () => correctionTask(showMyCorrections));
+$('myRequests').addEventListener('click', () => correctionTask(showMyRequests));
 $('submitCorrection').addEventListener('click', beginCorrection);
 $('retryMutation').addEventListener('click', () => {
   if (['submitOvertime', 'adminReviewOvertime'].includes(pendingMutation?.action)) sendOvertimeMutation();
@@ -810,10 +800,8 @@ $('reviewCorrections').addEventListener('click', () => adminTask(showReviewCorre
 
 // 加班申請：沿用固定編號與原始內容重試；不自動新增打卡。
 function clearOvertimes() {
-  $('overtimeButtons').hidden = true;
   $('overtimePanel').hidden = true;
-  $('myOvertimePanel').hidden = true;
-  $('myOvertimeList').replaceChildren();
+
   $('overtimeRows').replaceChildren();
   $('overtimeReason').value = '';
   $('overtimeMessage').textContent = '';
@@ -926,16 +914,7 @@ function overtimeCard(parent, r) {
   return box;
 }
 
-async function showMyOvertimes() {
-  const result = await api({action: 'myOvertimes'});
-  if (!result.ok) throw new Error(result.message);
-  if (!Array.isArray(result.overtimes)) throw new Error('加班申請資料格式不正確。');
-  $('myOvertimePanel').hidden = false;
-  $('myOvertimeList').replaceChildren();
-  if (!result.overtimes.length) addText($('myOvertimeList'), 'p', '目前沒有加班申請。');
-  result.overtimes.forEach(r => overtimeCard($('myOvertimeList'), r));
-  if (result.truncated) addText($('myOvertimeList'), 'p', '顯示最近200筆；較舊紀錄仍保留於試算表。', 'muted');
-}
+async function showMyOvertimes() { await showMyRequests(); }
 
 async function overtimeTask(task) {
   if (busy || pending || pendingMutation || !account?.enabled) return;
@@ -1056,8 +1035,68 @@ $('overtimeToggle').addEventListener('click', () => {
 });
 $('addOvertimeRow').addEventListener('click', addOvertimeRow);
 $('submitOvertime').addEventListener('click', beginOvertime);
-$('myOvertimes').addEventListener('click', () => overtimeTask(showMyOvertimes));
+
 $('reviewOvertimes').addEventListener('click', () => adminTask(showReviewOvertimes));
+
+
+let myRequestItems = [];
+let myRequestLoadFailed = false;
+function clearMyRequests() {
+  myRequestItems = [];
+  myRequestLoadFailed = false;
+  $('myRequestPanel').hidden = true;
+  $('myRequestList').replaceChildren();
+  $('requestMessage').textContent = '';
+  $('requestFilter').value = 'all';
+}
+function renderMyRequests() {
+  const selected = $('requestFilter').value;
+  const list = myRequestItems.filter(x => selected === 'all' || x.kind === selected);
+  $('myRequestList').replaceChildren();
+  if (!list.length) {
+    addText($('myRequestList'), 'p', myRequestLoadFailed
+      ? '部分資料未能載入，請重新點「我的申請」再試。'
+      : '目前沒有符合此類型的申請。');
+  }
+  list.forEach(item => {
+    const box = item.kind === 'correction'
+      ? correctionCard($('myRequestList'), item.data)
+      : overtimeCard($('myRequestList'), item.data);
+    const label = document.createElement('p');
+    label.className = 'muted';
+    label.textContent = '申請類型：' + (item.kind === 'correction' ? '補打卡' : '加班');
+    box.insertBefore(label, box.firstChild);
+  });
+}
+async function showMyRequests() {
+  $('myRequestPanel').hidden = false;
+  $('myRequestList').replaceChildren();
+  $('requestMessage').textContent = '正在讀取申請紀錄……';
+  myRequestItems = [];
+  myRequestLoadFailed = false;
+  const kinds = [
+    {kind: 'correction', action: 'myCorrections', key: 'corrections', name: '補打卡', enabled: account?.correctionEnabled},
+    {kind: 'overtime', action: 'myOvertimes', key: 'overtimes', name: '加班', enabled: account?.overtimeEnabled}
+  ].filter(x => x.enabled);
+  const results = await Promise.allSettled(kinds.map(x => api({action: x.action})));
+  if (!account?.enabled) return;
+  const messages = [];
+  results.forEach((entry, index) => {
+    const kind = kinds[index];
+    if (entry.status !== 'fulfilled' || !entry.value.ok || !Array.isArray(entry.value[kind.key])) {
+      myRequestLoadFailed = true;
+      const reason = entry.status === 'rejected' ? entry.reason.message : entry.value.message;
+      messages.push(kind.name + '紀錄讀取失敗：' + (reason || '資料格式不正確'));
+      return;
+    }
+    entry.value[kind.key].forEach(data => myRequestItems.push({kind: kind.kind, data}));
+    if (entry.value.truncated) messages.push(kind.name + '僅顯示最近200筆，較舊紀錄仍保留於試算表。');
+  });
+  myRequestItems.sort((a, b) => String(b.data.submittedAt || '').localeCompare(String(a.data.submittedAt || '')));
+  renderMyRequests();
+  $('requestMessage').textContent = ['依申請時間由新到舊排列。', ...messages].join('\n');
+}
+$('requestFilter').addEventListener('change', renderMyRequests);
 
 async function start() {
   const timer = setTimeout(() => {
