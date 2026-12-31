@@ -113,26 +113,6 @@
   </section>
   <p id="overtimeMessage" class="message" role="status"></p>
   <section id="myOvertimePanel" hidden><hr><h2>我的加班申請</h2><div id="myOvertimeList"></div></section>
-  <div id="compButtons" hidden><button id="compOpen" class="wide secondary">補休餘額與申請</button></div>
-<section id="compPanel" hidden>
-<hr><h2>補休</h2><p id="compMessage" class="message" role="status"></p>
-<p>加班完成後，自願選擇補休並經主管核准，按實際加班時間1：1入帳。未選補休仍依規定給加班費。</p>
-<h3>加班轉補休</h3>
-<label>已核准且已完成的加班<select id="compOT"></select></label>
-<label>當月底補休期限（須員工同意）<input id="compExpiry" type="date"></label>
-<label>該次加班適用的特休年度末日<input id="compYearEnd" type="date"></label>
-<label><input id="compConsent" type="checkbox">我自願將此筆加班全數轉為補休，並同意以上期限；尚未領取這筆加班費。</label>
-<button id="compCredit" class="wide">申請加班轉補休</button>
-<h3>使用補休</h3>
-<label>補休方式<select id="compKind"><option>延長中間休息</option><option>提早下班</option></select></label>
-<label>額外補休開始（台灣時間）<input id="compStart" type="datetime-local"></label>
-<label>額外補休結束（台灣時間）<input id="compEnd" type="datetime-local"></label>
-<label>原因<textarea id="compReason" maxlength="500"></textarea></label>
-<label><input id="compExtra" type="checkbox">此時段原本應工作，不含每天原有60分鐘休息、其他假別或加班時段。</label>
-<p class="muted">例如原休息13:00～14:00、希望延長到14:30，只申請14:00～14:30。須開始前核准；實際休息開始／結束、提早下班仍照常打卡。核准紀錄供出勤核對，不改寫原始打卡。</p>
-<button id="compLeave" class="wide">送出補休申請</button>
-<div id="compList"></div>
-</section>
 
 <button id="adminToggle" class="wide secondary" hidden>管理後台</button>
 
@@ -152,7 +132,6 @@
       <p class="muted">核准會新增「補登」紀錄，原始紀錄保留。自己的申請須由另一位管理員審核。這裡不會計算加班或薪資。</p>
       <div id="reviewList"></div>
     </section>
-    <button id="compAdmin" class="wide secondary">補休審核與結清</button>
     <button id="reviewOvertimes" class="wide secondary">加班審核</button>
     <section id="overtimeReviewSection" hidden>
       <h3>加班審核</h3>
@@ -188,7 +167,7 @@
     打卡地點：忠孝東路五段477之5號<br>
     允許範圍：店舖周圍100公尺<br>
     只在打卡時取得位置，不持續追蹤。<br>
-    版本：排班、補休與薪資試算 1.6
+    版本：排班與薪資試算 1.6.1
   </p>
 <section id="wfPanel" hidden>
 <hr><h2>班表與薪資</h2>
@@ -207,7 +186,7 @@
 <p>本月固定薪資，加上前一月已核准、主管核對實際出勤的加班與獎金。保費及稅額填寫當期確定金額，公司負擔不得填入個人扣款。未休息時間先以實際工作提出加班申請並審核。</p>
 <label>加班及獎金所屬月份<input id="wfOTMonth" type="month"></label>
 <div id="wfProfiles"></div>
-<label><input id="wfVerified" type="checkbox">我已核對實際出勤、法定日別、加班工資基礎、補休、保費、稅款及調整項目。</label>
+<label><input id="wfVerified" type="checkbox">我已核對實際出勤、法定日別、加班工資基礎、現場管理的補休紀錄、保費、稅款及調整項目。</label>
 <button id="wfCalc" class="wide secondary">試算薪資</button>
 <button id="wfPaySave" class="wide">儲存薪資草稿</button>
 <button id="wfPayPublish" class="wide">發布個人薪資明細</button>
@@ -339,7 +318,6 @@ async function checkAccount() {
 
     $('correctionButtons').hidden = !(result.enabled && result.correctionEnabled);
     $('overtimeButtons').hidden = !(result.enabled && result.overtimeEnabled);
-    $('compButtons').hidden = !(result.enabled && result.compEnabled);
     if (result.today) $('queryDate').value = result.today;
   } catch (error) {
     account = null;
@@ -824,8 +802,7 @@ $('correctionToggle').addEventListener('click', () => {
 $('myCorrections').addEventListener('click', () => correctionTask(showMyCorrections));
 $('submitCorrection').addEventListener('click', beginCorrection);
 $('retryMutation').addEventListener('click', () => {
-  if (pendingMutation?.action?.startsWith('comp')) compMutate(pendingMutation, ['compReview','compSettle'].includes(pendingMutation.action));
-  else if (['submitOvertime', 'adminReviewOvertime'].includes(pendingMutation?.action)) sendOvertimeMutation();
+  if (['submitOvertime', 'adminReviewOvertime'].includes(pendingMutation?.action)) sendOvertimeMutation();
   else sendCorrectionMutation();
 });
 $('reviewCorrections').addEventListener('click', () => adminTask(showReviewCorrections));
@@ -833,7 +810,6 @@ $('reviewCorrections').addEventListener('click', () => adminTask(showReviewCorre
 
 // 加班申請：沿用固定編號與原始內容重試；不自動新增打卡。
 function clearOvertimes() {
-  clearComp();
   $('overtimeButtons').hidden = true;
   $('overtimePanel').hidden = true;
   $('myOvertimePanel').hidden = true;
@@ -1082,54 +1058,6 @@ $('addOvertimeRow').addEventListener('click', addOvertimeRow);
 $('submitOvertime').addEventListener('click', beginOvertime);
 $('myOvertimes').addEventListener('click', () => overtimeTask(showMyOvertimes));
 $('reviewOvertimes').addEventListener('click', () => adminTask(showReviewOvertimes));
-
-function clearComp(){ $('compButtons').hidden=true;$('compPanel').hidden=true;$('compList').replaceChildren();$('compMessage').textContent=''; }
-async function compRead(admin=false){
- const result=await api({action:admin?'compAdmin':'compMy'});if(!result.ok)throw new Error(result.message);
- $('compPanel').hidden=false;$('compList').replaceChildren();
- $('compMessage').textContent=admin?'全員補休紀錄':'目前可申請：'+minuteLabel(result.availableMinutes)+'（已扣除待審預留及已核准補休）';
- result.grants.forEach(g=>{
-  const b=card($('compList'));addText(b,'h3',g.name+'｜'+minuteLabel(g.remaining)+(g.expired?'（到期待結清）':'（未使用）'));
-  addText(b,'p','加班編號：'+g.overtimeId+'\n期限：'+g.expiry+'\n轉入 '+g.minutes+'分／核准扣抵 '+g.used+'分／結清 '+g.paid+'分');
-  if(admin&&g.remaining>0){const btn=document.createElement('button');btn.textContent='登記已發薪結清';btn.onclick=()=>{
-   const reason=prompt('結清原因：填「到期」或「離職」');if(!['到期','離職'].includes(reason))return;
-   const reference=prompt('請輸入實際發薪日期、金額及薪資單／匯款依據。\n須按原加班日薪資標準計算，系統不會自動發薪。');if(!reference)return;
-   if(!confirm('確認已實際發薪結清全部剩餘時數？'))return;
-   compMutate({action:'compSettle',requestId:crypto.randomUUID(),creditId:g.id,reason,reference,verified:true},true);
-  };b.appendChild(btn);}
- });
- result.requests.slice().reverse().forEach(r=>{
-  const b=card($('compList'));addText(b,'h3',r.name+'｜'+(r.type==='CREDIT'?'加班轉補休':'使用補休')+'｜'+r.status);
-  addText(b,'p',r.type==='CREDIT'?'加班編號：'+r.data.overtimeId+'\n'+minuteLabel(r.data.minutes)+'，期限 '+r.data.expiry+'，特休年度末日 '+r.data.yearEnd:r.data.kind+'\n'+r.data.start.replace('T',' ')+'～'+r.data.end.replace('T',' ')+'\n'+minuteLabel(r.data.minutes)+'\n'+r.data.reason);
-  if(r.reviewNote)addText(b,'p','審核備註：'+r.reviewNote);
-  if(admin&&r.status==='待審核'&&r.uid!==account.userId){['核准','退回'].forEach(label=>{const btn=document.createElement('button');btn.textContent=label;btn.onclick=()=>{
-   const note=prompt('請填審核備註（必填）。');if(!note)return;
-   const approve=label==='核准';if(approve&&!confirm(r.type==='CREDIT'?'已核對實際打卡、可轉補休日別、期限與特休年度、未付加班費？\n國定假日／例假請另行處理，不可直接轉入本功能。':'已核對班表、原休息時間與其他假別，此時段確實原本應工作？'))return;
-   let dayType='';if(approve&&r.type==='CREDIT'){dayType=prompt('核對後的法定日別：填「平日延長工作」或「休息日」');if(!['平日延長工作','休息日'].includes(dayType))return;}
-   compMutate({action:'compReview',requestId:crypto.randomUUID(),targetId:r.id,approve,note,verified:approve,dayType},true);
-  };b.appendChild(btn);});}
-  if(r.type==='LEAVE'&&(r.status==='待審核'&&r.uid===account.userId||admin&&r.status==='已核准'&&r.uid!==account.userId)){
-   const btn=document.createElement('button');btn.textContent='取消補休';btn.onclick=()=>{const reason=prompt('取消原因');if(reason)compMutate({action:'compCancel',requestId:crypto.randomUUID(),targetId:r.id,reason},admin);};b.appendChild(btn);
-  }
- });
- if(!admin){const ot=await api({action:'myOvertimes'});if(!ot.ok)throw new Error(ot.message);$('compOT').replaceChildren(new Option('請選擇已完成的加班',''));
- const blocked=result.requests.filter(r=>r.type==='CREDIT'&&r.status!=='已退回').map(r=>r.data.overtimeId);
- ot.overtimes.filter(r=>r.status==='已核准'&&!blocked.includes(r.id)&&r.segments.length&&r.segments.every(s=>overtimeTime(s.end)<=Date.now())).forEach(r=>$('compOT').appendChild(new Option(r.summary+'｜'+minuteLabel(r.minutes),r.id)));
- }
-}
-async function compTask(admin=false){if(busy||pending||pendingMutation||!account?.enabled)return;setBusy(true);try{await compRead(admin);}catch(e){$('compMessage').textContent=e.message;$('compPanel').hidden=false;}finally{setBusy(false);}}
-async function compMutate(payload,admin=false){
- if(busy||pending||!account?.enabled)return;
- if(pendingMutation&&pendingMutation!==payload)return;
- pendingMutation=payload;setBusy(true);$('retryMutation').hidden=true;
- let result;try{result=await api(payload);}catch(e){$('compMessage').textContent=e.message+'\n結果尚未確認，請按重試同一筆操作，勿另送申請。';$('retryMutation').hidden=false;setBusy(false);return;}
- pendingMutation=null;setBusy(false);$('compMessage').textContent=result.message;
- if(result.ok){setBusy(true);try{await compRead(admin);$('compMessage').textContent=result.message+'\n'+$('compMessage').textContent;}catch(e){$('compMessage').textContent=result.message+'；列表更新失敗：'+e.message;}finally{setBusy(false);}}
-}
-$('compOpen').onclick=()=>compTask(false);
-$('compAdmin').onclick=()=>compTask(true);
-$('compCredit').onclick=()=>compMutate({action:'compCredit',requestId:crypto.randomUUID(),overtimeId:$('compOT').value,expiry:$('compExpiry').value,yearEnd:$('compYearEnd').value,consent:$('compConsent').checked});
-$('compLeave').onclick=()=>compMutate({action:'compLeave',requestId:crypto.randomUUID(),kind:$('compKind').value,start:$('compStart').value,end:$('compEnd').value,reason:$('compReason').value,extraOnly:$('compExtra').checked});
 
 async function start() {
   const timer = setTimeout(() => {
